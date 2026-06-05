@@ -7,9 +7,9 @@ Wang et al. proposed PLcache [1], a partitioning-based countermeasure.
 However, subsequent work showed that PLcache remains vulnerable to cache attacks [2]. 
 To address these limitations, Gaudin et al. [2] introduced a fine-grained cache-locking mechanism. 
 This mechanism introduces two instructions to lock and unlock sensitive data in the cache.
-To demonstrate the security effectiveness of this locking mechanism, it was simulated on a simple cv32e40p RISC-V core.
 Its implementation relies on modifying the cache replacement policy. 
 Starting from an LRU policy, an additional state is introduced to mark cache lines as locked, preventing them from being evicted while the lock is active.
+To demonstrate the security effectiveness of this locking mechanism, it was simulated on a simple cv32e40p RISC-V core.
 
 The objective of this project is to demonstrate the feasibility of this countermeasure on a more complex processor capable of running an operating system such as Linux, where cache-based attacks can be studied under more realistic conditions. 
 The CVA6 processor from the OpenHW Group was selected for this purpose because it is a mature and well-documented RISC-V implementation. 
@@ -18,9 +18,9 @@ It features an 8-way set-associative data cache and employs a random replacement
 
 
 
-# Overview of the locking mechanism
+# Overview of the CVA6 locking mechanism
 
-The main difference between the cv32e40p and the CVA6 lies in the cache replacement policy (RP).
+The main difference between the cv32e40p and the CVA6 lies in the cache Replacement Policy (RP).
 This difference is particularly important because the original locking mechanism, implemented on the cv32e40p, relies on an LRU replacement policy, whereas the CVA6 implements a random replacement policy.
 To implement this mechanism on the CVA6, we propose a solution that adds a lock bit to each cache line to indicate that it is in a locked state.
 
@@ -37,7 +37,7 @@ Implementing the mechanism therefore requires studying the internal structure of
 ## Integration into the cache subsystem
 
 Figure 1 illustrates the modifications made to the CVA6 data cache to integrate the locking mechanism.
-A lock (or unlock) request is handled by the control unit, which checks whether the data is present in the cache (cache hit or miss), similarly to a load request.
+Similarly to a load request, a lock (or unlock) request is handled by the control unit, which checks whether the data is present in the cache (cache hit or miss).
 In the event of a cache miss, the request is forwarded to the miss unit, which reads the data from main memory and stores it in the cache with the lock bit set to 1 (or 0 for an unlock request).
 In the event of a cache hit, the control unit checks whether the current value of the lock bit matches the lock (or unlock) request. 
 If it does not, the request is forced to go through the miss unit in order to update the lock bit with the requested value.
@@ -48,7 +48,7 @@ To handle the lock bit, a lock-handling unit has been added into the miss unit.
 
 ## Lock-handling unit
 
-In order to handle the random Replacement Policy (RP) in the presence of locked cache lines, we add a lock-handling unit to the miss unit.
+In order to handle the random Replacement Policy (RP) in the presence of locked cache lines, we add a lock-handling unit into the miss unit.
 This unit ensures to select an unlocked way for replacement.
 Additionnaly, in the case of a lock request, it checks whether locking is allowed, i.e, if at least one way of the given set will remain unlock after the lock operation.
 A schema of the lock-handling unit is shown in the following figure:
@@ -60,47 +60,23 @@ In the initial design, an LFSR generates 3 random bits used as an index of the w
 In our design, the LFSR is extended to generate 13 random bits ("LFSR_13" in Figure 3): 4 random way indexes + 1 random bit.
 
 The lock-handeling unit first tests if one of the 4 random indexes points to an unlocked way.
-For that purpose, 4 multiplexers get the values of the lock bits ("lck_bits") at input, and return the lock bit of their respective random index at the output.
+For that purpose, 4 multiplexers get the values of the lock bits ("lck_bits") at their input, and return the lock bit of their respective random index at the output.
 The LZC-4 selects the first index being unlocked.
-In case none of them is unlock, the signal "none" equals 1 and selects the output of the LZC-8 units.
+In case none of them is unlocked, the signal "none" equals 1 and selects the output of the LZC-8 units.
 The last random bit from LFSR_13 is used to choose between the msb or lsb ways being unlock.
 
 
 To check if locking is allowed we verify that at least one bit in the lock_bits will remain equal to 0 in case the lock is executed.
 If so, the bit "lock_allowed" is set to one.
-As shown in the schema, this can be simplified by checking if the LZC-8 units for both lsb and msb returns the same index, in case they do, it means that only one CL line is still unlocked.
+As shown in the schema, this can be simplified by checking if the LZC-8 units for both lsb and msb returns the same index, in case they do, it means that only one CL line is still unlocked, thus, locking is not allowed.
 
 At the output of the lock-handeling unit, we have the index of a randomly selected unlocked way ("repl_way"), and whether or not locking is allowed ("lock_allowed").
-
-------------------
-
-The multiplexer output contains the lock bit values of the 4 radomly selected indexes.
-The LZC-4 selects the first random index being unlocked.
-If none of the 4 indexes is unlocked, an LZC module select the first unlocked index, the choice of msb or lsb direction is selected randomly with the last randon bit from LFSR_13.
-
-
-
-
-
-At the input we have the state of the locked bits ("lck_bits") of the Cache Lines (CLs) from the selected set.
-
-
-The 12 first bits are used to generate 4 random way indexes.
-The multiplexer output contains the lock bit values of the 4 radomly selected indexes.
-The LZC-4 selects the first random index being unlocked.
-If none of the 4 indexes is unlocked, an LZC module select the first unlocked index, the choice of msb or lsb direction is selected randomly with the last randon bit from LFSR_13.
-
-To check if the lock is allowed we verify that at least one bit in the N_ways lock_bits is still at 0 in case the lock is done.
-If so, the bit "lock_allowed" is set to one.
-As shown in the schema, this can be simplified by checking if the LZC-8 units for both lsb and msb returns the same index, in case they do, it means that only one CL line is still unlocked.
-
-At the output, we have the index of the selected index ("repl_way"), and whether or not locking is allowed ("lock_allowed").
 
 
 
 
 # Implementation
-In this section, we describe the modification to bring to the CVA6 in order to include the locking mechanism.
+In this section, we describe the modifications to bring to the CVA6 in order to include the locking mechanism.
 It has been implemented and tested on the following CVA6 version: v5.2.0 (cb5c623) from 15 jan 2025
 
 The parts of the CVA6 to modify are highlited in red:
@@ -109,10 +85,10 @@ The parts of the CVA6 to modify are highlited in red:
 The decoder is modified to handle a custom instruction: Custom0, to handle the lock and unlock instructions.
 They are handled similary to the load instruction, with the addition of a lock request ("lck_req") which is handle in the cache subsystem.
 
-In the cache subsystem, the cache memory is modified to integrate the locking bits, and these lock bits are return aside of the hit signal.
-With the initial data cache, if the hit is true, the control unit returns the data value, and the request stops there, while if it is false (cache miss), we go through the miss unit which brings back the requested data from main memory, select a random way and stores it in cache.
-In our case, if there is a lock request, going through the miss unit (and then the lock handeling unit) is forced to ensure the lock bit have the corect value, even in case of a cache hit.
-The lock bit is stored in cache memory by the miss unit, aside of the cached data and metadata (tag, valid, etc).
+In the cache subsystem, the cache memory is modified to integrate a lock bit into each cache line.
+During a lock request, even if their is a cache hit, we check if the lock bit corresponds to the requested lock state. 
+In case it does not correspond, going through the miss unit (and then the lock-handeling unit) is forced to update it. 
+The lock bit is stored into the cache memory by the miss unit, aside of the cached data and metadata (tag, valid, etc).
 
 Table 1 summarizes the area overhead of the locking mechanism on CVA6, compared to the one on the initial cv32e40p.
 ![Table 1](FIGs/Table.png)
@@ -142,7 +118,7 @@ logic [1:0]  cache_lck_req; // line 210
 ```
 
 ### ariane_pkg.sv
-Add two type of operations in the list:
+Add two types of operation in the list:
 ```verilog
 CACHE_LCK,   // line 327
 CACHE_ULCK,  // line 328
@@ -250,7 +226,7 @@ end else if ((|rd_hit_oh_i) && cache_en_i) begin
 
 
 ### wt_dcache_missunit.sv
-Implement the lock handeling unit as described before. Handle the new lock bit value to write into cache memory.
+Implement the lock-handeling unit as described before. Handle the new lock bit value to write into cache memory.
 ```verilog
 // LOCK Handling UNIT
 
@@ -346,6 +322,7 @@ The lock and unlock intructions can be used from C code by including the followi
 - Lock:   ".insn i 0x0b, 0, x0, t5, 0\n"
 - Unlock: ".insn i 0x0b, 1, x0, t5, 0\n"
 
+Example of a function to lock a table:
 ```c
 void lock_table(int* table_address, int length){
   for (int i = 0; i < length; ++i){
@@ -355,7 +332,20 @@ void lock_table(int* table_address, int length){
 			: //output
 			: [i] "r" (i), [addr1] "r" (table_address)//input: address of the table to lock
 			: "t5"); //cloberred registers
-	}	}
+}	}
+```
+
+Example of a function to unlock a table:
+```c
+void unlock_table(int* lock_address, int length){
+	for (int i = 0; i < length; ++i){
+		__asm__ volatile (
+			"add t5, %[addr1], %[i]\n"
+			".insn i 0x0b, 1, x0, t5, 0\n"
+			: //output
+			: [i] "r" (i), [addr1] "r" (lock_address)//input
+			: "t5"); //cloberred registers
+}	}
 ```
 
 # Future questions
