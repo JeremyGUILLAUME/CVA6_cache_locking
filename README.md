@@ -36,12 +36,14 @@ Implementing the mechanism therefore requires studying the internal structure of
 
 ## Integration into the cache subsystem
 
-Figure 1 illustrates the modifications made to the CVA6 data cache to integrate the locking mechanism.
+The figure below illustrates the modifications made to the CVA6 data cache to integrate the locking mechanism.
 Similarly to a load request, a lock (or unlock) request is handled by the control unit, which checks whether the data is present in the cache (cache hit or miss).
 In the event of a cache miss, the request is forwarded to the miss unit, which reads the data from main memory and stores it in the cache with the lock bit set to 1 (or 0 for an unlock request).
 In the event of a cache hit, the control unit checks whether the current value of the lock bit matches the lock (or unlock) request. 
 If it does not, the request is forced to go through the miss unit in order to update the lock bit with the requested value.
 To handle the lock bit, a lock-handling unit has been added into the miss unit.
+
+
 ![Image 1](FIGs/CACHE.png)
 
 
@@ -52,23 +54,26 @@ In order to handle the random Replacement Policy (RP) in the presence of locked 
 This unit ensures to select an unlocked way for replacement.
 Additionnaly, in the case of a lock request, it checks whether locking is allowed, i.e, if at least one way of the given set will remain unlock after the lock operation.
 A schema of the lock-handling unit is shown in the following figure:
+
 ![Image 2](FIGs/RND.png)
 
 
 
 In the initial design, an LFSR generates 3 random bits used as an index of the way randomly selected for replacement.
-In our design, the LFSR is extended to generate 13 random bits ("LFSR_13" in Figure 3): 4 random way indexes + 1 random bit.
+In our design, the LFSR is extended to generate 13 random bits ("LFSR_13" in the figure): 4 random way indexes + 1 random bit.
 
 The lock-handeling unit first tests if one of the 4 random indexes points to an unlocked way.
 For that purpose, 4 multiplexers get the values of the lock bits ("lck_bits") at their input, and return the lock bit of their respective random index at the output.
 The LZC-4 selects the first index being unlocked.
 In case none of them is unlocked, the signal "none" equals 1 and selects the output of the LZC-8 units.
-The last random bit from LFSR_13 is used to choose between the msb or lsb ways being unlock.
+There are two LZC units, the first one selects the least significant bit (lsb) being equal to 0, i.e., being unlock. 
+The other one selects the most significant bit (msb) being equal to 0.
+The last random bit from LFSR_13 is used to choose between the msb and the lsb one.
 
 
-To check if locking is allowed we verify that at least one bit in the lock_bits will remain equal to 0 in case the lock is executed.
+To check if locking is allowed, we verify that at least one bit in the lock_bits will remain equal to 0 in case the lock is executed.
 If so, the bit "lock_allowed" is set to one.
-As shown in the schema, this can be simplified by checking if the LZC-8 units for both lsb and msb returns the same index, in case they do, it means that only one CL line is still unlocked, thus, locking is not allowed.
+As shown in the schema, this can be simplified by checking if the LZC-8 units (both the lsb and msb ones) return the same index, in case they do, it means that only one CL line is still unlocked, thus, locking is not allowed.
 
 At the output of the lock-handeling unit, we have the index of a randomly selected unlocked way ("repl_way"), and whether or not locking is allowed ("lock_allowed").
 
@@ -80,10 +85,11 @@ In this section, we describe the modifications to bring to the CVA6 in order to 
 It has been implemented and tested on the following CVA6 version: v5.2.0 (cb5c623) from 15 jan 2025
 
 The parts of the CVA6 to modify are highlited in red:
+
 ![Image 3](FIGs/CVA6.png)
 
 The decoder is modified to handle a custom instruction: Custom0, to handle the lock and unlock instructions.
-They are handled similary to the load instruction, with the addition of a lock request ("lck_req") which is handle in the cache subsystem.
+They are handled similary to the load instruction, with the addition of a lock request ("lck_req") which is handled in the cache subsystem.
 
 In the cache subsystem, the cache memory is modified to integrate a lock bit into each cache line.
 During a lock request, even if their is a cache hit, we check if the lock bit corresponds to the requested lock state. 
@@ -126,7 +132,7 @@ CACHE_ULCK,  // line 328
     
 
 ### decoder.sv
-Implement the intruction Custom0 to handle the lock and unlock intructions:
+Implement the instruction Custom0 to handle the lock and unlock instructions:
 ```verilog
 // --------------------------------
 // Custom
@@ -318,7 +324,7 @@ assign wr_lck_bits_o = (flush_en) ? '0 : (inv_vld) ? '0 : (~cl_write_en)        
 
 
 # Using lock / unlock instructions
-The lock and unlock intructions can be used from C code by including the following intructions:
+The lock and unlock instructions can be used from C code by including the following instructions:
 - Lock:   ".insn i 0x0b, 0, x0, t5, 0\n"
 - Unlock: ".insn i 0x0b, 1, x0, t5, 0\n"
 
